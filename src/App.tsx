@@ -8,6 +8,7 @@ import { PdfImportView } from './components/PdfImportView';
 import { ProjectsView } from './components/ProjectsView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
+import { ShortcutsModal } from './components/ShortcutsModal';
 import { Sidebar } from './components/Sidebar';
 import { TopToolbar } from './components/TopToolbar';
 import { ValidationCenterView } from './components/ValidationCenterView';
@@ -24,6 +25,133 @@ function StudioShell() {
   const activeNav = useStudioStore((s) => s.activeNav);
   const setCloudSyncData = useStudioStore((s) => s.setCloudSyncData);
   const cloudSynced = useStudioStore((s) => s.cloudSynced);
+
+  // Global keyboard shortcuts for sidebar, panel minimize, tabs, and fullscreen XML / Visual Document
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const st = useStudioStore.getState();
+
+      if (e.key === 'Escape') {
+        if (st.shortcutsModalOpen) {
+          e.preventDefault();
+          st.setShortcutsModalOpen(false);
+          return;
+        }
+        if (st.fullscreenPanel !== 'none') {
+          e.preventDefault();
+          st.setFullscreenPanel('none');
+          return;
+        }
+      }
+
+      const mod = e.ctrlKey || e.metaKey;
+
+      // Ctrl/Cmd + B -> Minimize / Expand Sidebar
+      if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
+        e.preventDefault();
+        e.stopPropagation();
+        st.toggleSidebarMinimized();
+        return;
+      }
+
+      // Ctrl/Cmd + J -> Minimize / Expand Bottom Inspector Panel
+      if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        e.stopPropagation();
+        st.toggleBottomInspector();
+        return;
+      }
+
+      // Alt + Shift + 1..5 -> Switch & Expand Bottom Inspector Tabs
+      if (e.altKey && e.shiftKey && !mod) {
+        const tabByCode: Record<string, Parameters<typeof st.setInspectorTab>[0]> = {
+          Digit1: 'validation',
+          Digit2: 'tree',
+          Digit3: 'traceability',
+          Digit4: 'comments',
+          Digit5: 'metadata',
+        };
+        const tab = tabByCode[e.code];
+        if (tab) {
+          e.preventDefault();
+          e.stopPropagation();
+          if (st.activeNav !== 'xml-editor' && st.activeNav !== 'visual-editor' && st.activeNav !== 'pdf-preview') {
+            st.setActiveNav('xml-editor');
+          }
+          st.setInspectorTab(tab);
+          return;
+        }
+      }
+
+      // Alt + Key shortcuts (panels & fullscreen editors)
+      if (e.altKey && !e.shiftKey && !mod) {
+        const key = e.key.toLowerCase();
+        if (key === '1' || e.code === 'Digit1') {
+          e.preventDefault();
+          e.stopPropagation();
+          st.toggleLeftPanelMinimized();
+          return;
+        }
+        if (key === '2' || e.code === 'Digit2') {
+          e.preventDefault();
+          e.stopPropagation();
+          st.toggleRightPanelMinimized();
+          return;
+        }
+        if (key === 'x') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (st.activeNav !== 'xml-editor' && st.activeNav !== 'pdf-preview') {
+            st.setActiveNav('xml-editor');
+          }
+          st.toggleFullscreenPanel('xml');
+          return;
+        }
+        if (key === 'v') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (st.activeNav !== 'xml-editor' && st.activeNav !== 'visual-editor') {
+            st.setActiveNav('visual-editor');
+          }
+          st.toggleFullscreenPanel('visual');
+          return;
+        }
+        if (key === 'p') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (st.activeNav !== 'pdf-preview' && st.activeNav !== 'visual-editor') {
+            st.setActiveNav('pdf-preview');
+          }
+          st.toggleFullscreenPanel('pdf');
+          return;
+        }
+        if (key === 'w') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (st.activeNav !== 'xml-editor' && st.activeNav !== 'visual-editor' && st.activeNav !== 'pdf-preview') {
+            st.setActiveNav('xml-editor');
+          }
+          st.toggleFullscreenPanel('workspace');
+          return;
+        }
+        if (key === 'r') {
+          e.preventDefault();
+          e.stopPropagation();
+          st.restoreAllPanels();
+          return;
+        }
+        if (key === '/' || key === '?') {
+          e.preventDefault();
+          e.stopPropagation();
+          st.toggleShortcutsModal();
+          return;
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
+  }, []);
 
   // When authenticated with Firebase Google Sign-In, hydrate from Cloud SQL PostgreSQL
   useEffect(() => {
@@ -138,6 +266,7 @@ function StudioShell() {
           {activeNav === 'settings' && <SettingsView />}
         </main>
       </div>
+      <ShortcutsModal />
     </div>
   );
 }

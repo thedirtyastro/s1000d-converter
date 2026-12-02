@@ -1,4 +1,4 @@
-import { Download, Eye, FileCheck2, LogIn, LogOut, Moon, Save, Sun } from 'lucide-react';
+import { Download, Eye, FileCheck2, Keyboard, LogIn, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Save, Sun } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useStudioStore } from '../store/useStudioStore';
 import { ReviewStateLabel, ValidationStateLabel } from './StatusBadge';
@@ -17,6 +17,9 @@ export function TopToolbar() {
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const setWorkspaceMode = useStudioStore((s) => s.setWorkspaceMode);
   const resources = useStudioStore((s) => s.resources);
+  const sidebarMinimized = useStudioStore((s) => s.sidebarMinimized);
+  const toggleSidebarMinimized = useStudioStore((s) => s.toggleSidebarMinimized);
+  const toggleShortcutsModal = useStudioStore((s) => s.toggleShortcutsModal);
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const activeModule = dataModules.find((m) => m.id === activeModuleId);
@@ -51,6 +54,16 @@ export function TopToolbar() {
   return (
     <header className="h-14 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3.5 flex items-center justify-between gap-3">
       <div className="flex flex-1 items-center gap-2 min-w-0 overflow-hidden">
+        <button
+          type="button"
+          onClick={toggleSidebarMinimized}
+          aria-label={sidebarMinimized ? 'Expand sidebar' : 'Minimize sidebar'}
+          title={sidebarMinimized ? 'Expand sidebar (Ctrl+B)' : 'Minimize sidebar (Ctrl+B)'}
+          className="h-8 w-8 shrink-0 inline-flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700"
+        >
+          {sidebarMinimized ? <PanelLeftOpen className="w-3.5 h-3.5" /> : <PanelLeftClose className="w-3.5 h-3.5" />}
+        </button>
+
         <label htmlFor="project-selector" className="sr-only">
           Active Project
         </label>
@@ -127,6 +140,16 @@ export function TopToolbar() {
         >
           <Download className="w-3.5 h-3.5" />
           <span>Export XML</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleShortcutsModal}
+          aria-label="Keyboard shortcuts"
+          title="Keyboard shortcuts (Alt+/)"
+          className="h-8 w-8 inline-flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 shrink-0"
+        >
+          <Keyboard className="w-3.5 h-3.5" />
         </button>
 
         <button

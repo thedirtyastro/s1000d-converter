@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, Code2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Code2 } from 'lucide-react';
 import { formatDmc, recommendInfoCodeForDmType } from '../s1000d/dmc';
 import type { ContentCategory, DataModuleType } from '../s1000d/types';
 import { useStudioStore } from '../store/useStudioStore';
@@ -49,6 +49,7 @@ export function ConversionWorkspaceView() {
   const [subSubSystemCode, setSubSubSystemCode] = useState('1');
   const [assyCode, setAssyCode] = useState('00');
   const [infoCode, setInfoCode] = useState(recommendInfoCodeForDmType('procedural').infoCode);
+  const [mappingMinimized, setMappingMinimized] = useState(false);
 
   if (!activeDoc) {
     return (
@@ -119,10 +120,22 @@ export function ConversionWorkspaceView() {
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-display font-semibold">Target S1000D Data Module Mapping</h2>
-          <span className="font-mono text-xs text-blue-700 dark:text-blue-400">{previewDmc}</span>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs text-blue-700 dark:text-blue-400">{previewDmc}</span>
+            <button
+              type="button"
+              onClick={() => setMappingMinimized((m) => !m)}
+              aria-expanded={!mappingMinimized}
+              aria-label={mappingMinimized ? 'Expand Data Module Mapping panel' : 'Minimize Data Module Mapping panel'}
+              className="h-6 w-6 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              {mappingMinimized ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
+        {!mappingMinimized && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 text-xs">
           <div className="lg:col-span-2">
             <label htmlFor="conv-tech-name" className="block font-medium text-slate-600 dark:text-slate-400 mb-1">
               Technical Name (techName)
@@ -195,7 +208,8 @@ export function ConversionWorkspaceView() {
               className="w-full h-8 px-2 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono"
             />
           </div>
-        </div>
+          </div>
+        )}
       </section>
 
       {/* Filter Tabs */}

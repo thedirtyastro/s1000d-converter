@@ -1,4 +1,5 @@
-import { Play, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, ChevronUp, Play, RefreshCw } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore';
 import { ValidationStateLabel } from './StatusBadge';
 
@@ -20,6 +21,7 @@ export function ValidationCenterView() {
   const passedCount = modules.filter((m) => m.validationStatus === 'PASS').length;
   const failedCount = modules.filter((m) => m.validationStatus === 'FAIL').length;
   const pendingCount = modules.filter((m) => m.validationStatus === 'PENDING').length;
+  const [detailMinimized, setDetailMinimized] = useState(false);
 
   const val = activeModule?.validationResult;
 
@@ -114,14 +116,28 @@ export function ValidationCenterView() {
               <ValidationStateLabel status={activeModule.validationStatus} />
             </div>
 
-            <button
-              type="button"
-              onClick={() => runValidationForModule(activeModule.id)}
-              className="h-8 px-3 inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
-            >
-              <Play className="w-3.5 h-3.5" /> Re-run Validation
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => runValidationForModule(activeModule.id)}
+                className="h-8 px-3 inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                <Play className="w-3.5 h-3.5" /> Re-run Validation
+              </button>
+              <button
+                type="button"
+                onClick={() => setDetailMinimized((v) => !v)}
+                aria-expanded={!detailMinimized}
+                aria-label={detailMinimized ? 'Expand validation findings panel' : 'Minimize validation findings panel'}
+                className="h-8 w-8 inline-flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                {detailMinimized ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+              </button>
+            </div>
           </div>
+
+          {!detailMinimized && (
+            <>
 
           {val && (
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
@@ -199,6 +215,8 @@ export function ValidationCenterView() {
               </tbody>
             </table>
           </div>
+            </>
+          )}
         </section>
       )}
     </div>

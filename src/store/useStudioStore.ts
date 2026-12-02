@@ -36,6 +36,8 @@ export type NavSection =
   | 'settings';
 
 export type WorkspaceMode = 'xml-visual' | 'xml-pdf' | 'visual-pdf';
+export type FullscreenPanel = 'none' | 'workspace' | 'xml' | 'visual' | 'pdf';
+export type InspectorTab = 'validation' | 'tree' | 'traceability' | 'comments' | 'metadata';
 
 export interface AuditEntry {
   id: string;
@@ -70,6 +72,13 @@ interface StudioState {
   highlightedXmlId: string | null;
   highlightedSourceBlockId: string | null;
   isFullscreenWorkspace: boolean;
+  fullscreenPanel: FullscreenPanel;
+  sidebarMinimized: boolean;
+  bottomInspectorMinimized: boolean;
+  inspectorTab: InspectorTab;
+  leftPanelMinimized: boolean;
+  rightPanelMinimized: boolean;
+  shortcutsModalOpen: boolean;
   cloudSynced: boolean;
 
   setActiveNav: (nav: NavSection) => void;
@@ -79,6 +88,18 @@ interface StudioState {
   setActiveDocumentId: (id: string) => void;
   setActiveModuleId: (id: string) => void;
   setFullscreenWorkspace: (v: boolean) => void;
+  setFullscreenPanel: (panel: FullscreenPanel) => void;
+  toggleFullscreenPanel: (panel: Exclude<FullscreenPanel, 'none'>) => void;
+  toggleSidebarMinimized: () => void;
+  setSidebarMinimized: (v: boolean) => void;
+  toggleBottomInspector: () => void;
+  setBottomInspectorMinimized: (v: boolean) => void;
+  setInspectorTab: (tab: InspectorTab) => void;
+  toggleLeftPanelMinimized: () => void;
+  toggleRightPanelMinimized: () => void;
+  setShortcutsModalOpen: (v: boolean) => void;
+  toggleShortcutsModal: () => void;
+  restoreAllPanels: () => void;
   requestJumpToLine: (line: number) => void;
   setHighlightedElement: (xmlId: string | null, sourceBlockId?: string | null) => void;
 
@@ -155,6 +176,13 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   highlightedXmlId: null,
   highlightedSourceBlockId: null,
   isFullscreenWorkspace: false,
+  fullscreenPanel: 'none',
+  sidebarMinimized: false,
+  bottomInspectorMinimized: false,
+  inspectorTab: 'validation',
+  leftPanelMinimized: false,
+  rightPanelMinimized: false,
+  shortcutsModalOpen: false,
   cloudSynced: false,
 
   setActiveNav: (nav) => {
@@ -169,7 +197,12 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     set({ activeNav: nav, ...modeUpdate });
   },
 
-  setWorkspaceMode: (mode) => set({ workspaceMode: mode }),
+  setWorkspaceMode: (mode) =>
+    set({
+      workspaceMode: mode,
+      leftPanelMinimized: false,
+      rightPanelMinimized: false,
+    }),
 
   toggleEditorTheme: () => {
     const next = get().editorTheme === 'light' ? 'dark' : 'light';
@@ -192,7 +225,33 @@ export const useStudioStore = create<StudioState>((set, get) => ({
 
   setActiveDocumentId: (id) => set({ activeDocumentId: id }),
   setActiveModuleId: (id) => set({ activeModuleId: id, xmlParseError: null }),
-  setFullscreenWorkspace: (v) => set({ isFullscreenWorkspace: v }),
+  setFullscreenWorkspace: (v) =>
+    set({ isFullscreenWorkspace: v, fullscreenPanel: v ? 'workspace' : 'none' }),
+  setFullscreenPanel: (panel) =>
+    set({ fullscreenPanel: panel, isFullscreenWorkspace: panel !== 'none' }),
+  toggleFullscreenPanel: (panel) => {
+    const current = get().fullscreenPanel;
+    const next: FullscreenPanel = current === panel ? 'none' : panel;
+    set({ fullscreenPanel: next, isFullscreenWorkspace: next !== 'none' });
+  },
+  toggleSidebarMinimized: () => set((s) => ({ sidebarMinimized: !s.sidebarMinimized })),
+  setSidebarMinimized: (v) => set({ sidebarMinimized: v }),
+  toggleBottomInspector: () => set((s) => ({ bottomInspectorMinimized: !s.bottomInspectorMinimized })),
+  setBottomInspectorMinimized: (v) => set({ bottomInspectorMinimized: v }),
+  setInspectorTab: (tab) => set({ inspectorTab: tab, bottomInspectorMinimized: false }),
+  toggleLeftPanelMinimized: () => set((s) => ({ leftPanelMinimized: !s.leftPanelMinimized })),
+  toggleRightPanelMinimized: () => set((s) => ({ rightPanelMinimized: !s.rightPanelMinimized })),
+  setShortcutsModalOpen: (v) => set({ shortcutsModalOpen: v }),
+  toggleShortcutsModal: () => set((s) => ({ shortcutsModalOpen: !s.shortcutsModalOpen })),
+  restoreAllPanels: () =>
+    set({
+      sidebarMinimized: false,
+      bottomInspectorMinimized: false,
+      leftPanelMinimized: false,
+      rightPanelMinimized: false,
+      fullscreenPanel: 'none',
+      isFullscreenWorkspace: false,
+    }),
   requestJumpToLine: (line) => set({ jumpToLineRequest: { line, ts: Date.now() } }),
   setHighlightedElement: (xmlId, sourceBlockId = null) =>
     set({ highlightedXmlId: xmlId, highlightedSourceBlockId: sourceBlockId }),

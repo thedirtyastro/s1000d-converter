@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { AlertTriangle, ArrowRight, CheckCircle2, FileText, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, FileText, Upload } from 'lucide-react';
 import type { SourceDocumentRecord } from '../s1000d/types';
 import { useStudioStore } from '../store/useStudioStore';
 
@@ -15,6 +15,8 @@ export function PdfImportView() {
   const [dragActive, setDragActive] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [duplicateNotice, setDuplicateNotice] = useState<string | null>(null);
+  const [docsMinimized, setDocsMinimized] = useState(false);
+  const [previewMinimized, setPreviewMinimized] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const projectDocs = sourceDocuments.filter((d) => d.projectId === activeProjectId);
@@ -173,29 +175,41 @@ export function PdfImportView() {
       )}
 
       {/* Uploaded Documents & Extraction Report */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         <div className="space-y-2">
-          <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Source Documents</h2>
-          {projectDocs.map((doc) => (
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Source Documents</h2>
             <button
-              key={doc.id}
               type="button"
-              onClick={() => setActiveDocumentId(doc.id)}
-              className={`w-full text-left p-3.5 rounded-lg border transition-colors ${
-                doc.id === activeDoc?.id
-                  ? 'border-blue-600 bg-blue-50/40 dark:bg-blue-950/30'
-                  : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
-              }`}
+              onClick={() => setDocsMinimized((v) => !v)}
+              aria-expanded={!docsMinimized}
+              aria-label={docsMinimized ? 'Expand Source Documents panel' : 'Minimize Source Documents panel'}
+              className="h-6 w-6 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
             >
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
-                <FileText className="w-4 h-4 shrink-0 text-blue-700" />
-                <span className="truncate">{doc.filename}</span>
-              </div>
-              <div className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
-                {doc.pageCount} pages · {doc.extractedBlocks.length} blocks · {(doc.fileSizeBytes / 1024).toFixed(1)} KB
-              </div>
+              {docsMinimized ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
-          ))}
+          </div>
+          {!docsMinimized &&
+            projectDocs.map((doc) => (
+              <button
+                key={doc.id}
+                type="button"
+                onClick={() => setActiveDocumentId(doc.id)}
+                className={`w-full text-left p-3.5 rounded-lg border transition-colors ${
+                  doc.id === activeDoc?.id
+                    ? 'border-blue-600 bg-blue-50/40 dark:bg-blue-950/30'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <FileText className="w-4 h-4 shrink-0 text-blue-700" />
+                  <span className="truncate">{doc.filename}</span>
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1 font-mono tabular-nums">
+                  {doc.pageCount} pages · {doc.extractedBlocks.length} blocks · {(doc.fileSizeBytes / 1024).toFixed(1)} KB
+                </div>
+              </button>
+            ))}
         </div>
 
         {activeDoc && (
@@ -207,17 +221,31 @@ export function PdfImportView() {
                   SHA-256: {activeDoc.checksumSha256.slice(0, 24)}...
                 </div>
               </div>
-              {!activeDoc.ocrRequired && (
+              <div className="flex items-center gap-2">
+                {!activeDoc.ocrRequired && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveNav('conversion')}
+                    className="h-8 px-3.5 inline-flex items-center gap-1.5 rounded bg-blue-700 hover:bg-blue-800 text-xs font-medium text-white whitespace-nowrap"
+                  >
+                    <span>Classify &amp; Convert</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setActiveNav('conversion')}
-                  className="h-8 px-3.5 inline-flex items-center gap-1.5 rounded bg-blue-700 hover:bg-blue-800 text-xs font-medium text-white whitespace-nowrap"
+                  onClick={() => setPreviewMinimized((v) => !v)}
+                  aria-expanded={!previewMinimized}
+                  aria-label={previewMinimized ? 'Expand Extraction Report panel' : 'Minimize Extraction Report panel'}
+                  className="h-8 w-8 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 >
-                  <span>Classify &amp; Convert</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  {previewMinimized ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
                 </button>
-              )}
+              </div>
             </div>
+
+            {!previewMinimized && (
+              <>
 
             {activeDoc.ocrRequired ? (
               <div className="rounded border border-red-300 bg-red-50 dark:bg-red-950/50 dark:border-red-900 p-4 flex items-start gap-3 text-xs text-red-900 dark:text-red-200">
@@ -283,6 +311,8 @@ export function PdfImportView() {
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Digital text extraction complete. Proceed to Conversion Workspace to verify classifications and generate S1000D XML.</span>
                 </div>
+              </>
+            )}
               </>
             )}
           </div>

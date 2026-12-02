@@ -2,23 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import Editor, { type OnMount } from '@monaco-editor/react';
 import {
   AlertCircle,
+  ChevronDown,
+  ChevronUp,
   Code2,
   Eye,
   FileText,
   Maximize2,
   Minimize2,
+  Minus,
+  RotateCcw,
   Search,
   Sparkles,
 } from 'lucide-react';
 import type * as MonacoType from 'monaco-editor';
 import { formatDmc } from '../s1000d/dmc';
 import type { DataModuleCode } from '../s1000d/types';
-import { useStudioStore, type WorkspaceMode } from '../store/useStudioStore';
+import { useStudioStore, type InspectorTab, type WorkspaceMode } from '../store/useStudioStore';
 import { LivePdfViewer } from './LivePdfViewer';
 import { ValidationStateLabel } from './StatusBadge';
 import { VisualDocEditor } from './VisualDocEditor';
-
-type InspectorTab = 'tree' | 'validation' | 'traceability' | 'comments' | 'metadata';
 
 export function AuthoringWorkspace() {
   const dataModules = useStudioStore((s) => s.dataModules);
@@ -35,13 +37,21 @@ export function AuthoringWorkspace() {
   const requestJumpToLine = useStudioStore((s) => s.requestJumpToLine);
   const highlightedXmlId = useStudioStore((s) => s.highlightedXmlId);
   const setHighlightedElement = useStudioStore((s) => s.setHighlightedElement);
-  const isFullscreenWorkspace = useStudioStore((s) => s.isFullscreenWorkspace);
-  const setFullscreenWorkspace = useStudioStore((s) => s.setFullscreenWorkspace);
+  const fullscreenPanel = useStudioStore((s) => s.fullscreenPanel);
+  const toggleFullscreenPanel = useStudioStore((s) => s.toggleFullscreenPanel);
+  const setFullscreenPanel = useStudioStore((s) => s.setFullscreenPanel);
+  const bottomInspectorMinimized = useStudioStore((s) => s.bottomInspectorMinimized);
+  const toggleBottomInspector = useStudioStore((s) => s.toggleBottomInspector);
+  const inspectorTab = useStudioStore((s) => s.inspectorTab);
+  const setInspectorTab = useStudioStore((s) => s.setInspectorTab);
+  const leftPanelMinimized = useStudioStore((s) => s.leftPanelMinimized);
+  const toggleLeftPanelMinimized = useStudioStore((s) => s.toggleLeftPanelMinimized);
+  const rightPanelMinimized = useStudioStore((s) => s.rightPanelMinimized);
+  const toggleRightPanelMinimized = useStudioStore((s) => s.toggleRightPanelMinimized);
+  const restoreAllPanels = useStudioStore((s) => s.restoreAllPanels);
   const resources = useStudioStore((s) => s.resources);
 
   const [splitPercent, setSplitPercent] = useState(50);
-  const [inspectorTab, setInspectorTab] = useState<InspectorTab>('validation');
-  const [inspectorOpen, setInspectorOpen] = useState(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
   const monacoEditorRef = useRef<MonacoType.editor.IStandaloneCodeEditor | null>(null);
@@ -103,7 +113,6 @@ export function AuthoringWorkspace() {
     monacoEditorRef.current = editor;
     monacoApiRef.current = monaco;
 
-    // Register S1000D Issue 4.2 XML completion snippets
     monaco.languages.registerCompletionItemProvider('xml', {
       provideCompletionItems: (model: MonacoType.editor.ITextModel, position: MonacoType.Position) => {
         const word = model.getWordUntilPosition(position);
@@ -211,15 +220,257 @@ export function AuthoringWorkspace() {
     updateModelFromVisual(nextModel);
   };
 
+  const anyPanelMinimized = leftPanelMinimized || rightPanelMinimized || bottomInspectorMinimized;
+  const isXmlFullscreen = fullscreenPanel === 'xml';
+  const isVisualFullscreen = fullscreenPanel === 'visual';
+  const isPdfFullscreen = fullscreenPanel === 'pdf';
+  const isWorkspaceFullscreen = fullscreenPanel === 'workspace';
+
+  const leftKind = workspaceMode === 'visual-pdf' ? 'visual' : 'xml';
+  const rightKind = workspaceMode === 'xml-visual' ? 'visual' : 'pdf';
+
+  const renderXmlPanel = (fullscreen: boolean) => (
+    <div
+      data-panel="xml-editor"
+      className={
+        fullscreen
+          ? 'fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950'
+          : 'flex flex-col flex-1 min-h-0'
+      }
+    >
+      <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 min-w-0">
+          <Code2 className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">S1000D Issue 4.2 XML Source</span>
+          {fullscreen && (
+            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              · {activeModule.dmCode}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleFindInXml}
+            className="h-6 px-2 inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Search className="w-3 h-3" /> Find
+          </button>
+          <button
+            type="button"
+            onClick={handleFormatXml}
+            className="h-6 px-2 inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Sparkles className="w-3 h-3" /> Format
+          </button>
+          {!fullscreen && (
+            <button
+              type="button"
+              onClick={toggleLeftPanelMinimized}
+              aria-label="Minimize XML panel"
+              title="Minimize XML panel (Alt+1)"
+              className="h-6 w-6 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleFullscreenPanel('xml')}
+            aria-label={fullscreen ? 'Exit XML full screen' : 'Full screen XML editor'}
+            title={fullscreen ? 'Exit Full Screen (Esc / Alt+X)' : 'Full Screen XML Editor (Alt+X)'}
+            className={`h-6 inline-flex items-center gap-1 rounded border text-[11px] whitespace-nowrap ${
+              fullscreen
+                ? 'px-2.5 border-blue-600 bg-blue-700 text-white hover:bg-blue-800'
+                : 'w-6 justify-center border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            {fullscreen ? (
+              <>
+                <Minimize2 className="w-3 h-3" />
+                <span>Exit Full Screen (Esc)</span>
+              </>
+            ) : (
+              <Maximize2 className="w-3 h-3" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0" data-testid="monaco-xml-container">
+        <Editor
+          height="100%"
+          defaultLanguage="xml"
+          language="xml"
+          theme={editorTheme === 'dark' ? 'vs-dark' : 'vs'}
+          value={activeModule.xmlContent}
+          onChange={handleXmlChange}
+          onMount={handleMonacoMount}
+          options={{
+            minimap: { enabled: fullscreen },
+            fontSize: fullscreen ? 13 : 12.5,
+            fontFamily: 'JetBrains Mono, monospace',
+            lineNumbers: 'on',
+            wordWrap: 'on',
+            formatOnPaste: true,
+            autoClosingBrackets: 'always',
+            scrollBeyondLastLine: false,
+            tabSize: 2,
+          }}
+        />
+      </div>
+    </div>
+  );
+
+  const renderVisualPanel = (fullscreen: boolean, side: 'left' | 'right') => (
+    <div
+      data-panel="visual-editor"
+      className={
+        fullscreen
+          ? 'fixed inset-0 z-50 flex flex-col bg-slate-50 dark:bg-slate-950'
+          : 'flex flex-col flex-1 min-h-0'
+      }
+    >
+      <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 shrink-0">
+        <span className="flex items-center gap-2 min-w-0">
+          <FileText className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">
+            {side === 'left'
+              ? 'Editable Visual Document (Single Source of Truth)'
+              : 'Editable Visual Document (Bidirectional Live Sync)'}
+          </span>
+          {fullscreen && (
+            <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+              · {activeModule.dmCode}
+            </span>
+          )}
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="font-mono text-[11px] text-slate-500">{activeModule.dmType}</span>
+          {!fullscreen && (
+            <button
+              type="button"
+              onClick={side === 'left' ? toggleLeftPanelMinimized : toggleRightPanelMinimized}
+              aria-label="Minimize Editable Document panel"
+              title={`Minimize Editable Document panel (${side === 'left' ? 'Alt+1' : 'Alt+2'})`}
+              className="h-6 w-6 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleFullscreenPanel('visual')}
+            aria-label={fullscreen ? 'Exit Editable Document full screen' : 'Full screen Editable Document'}
+            title={fullscreen ? 'Exit Full Screen (Esc / Alt+V)' : 'Full Screen Editable Document (Alt+V)'}
+            className={`h-6 inline-flex items-center gap-1 rounded border text-[11px] whitespace-nowrap ${
+              fullscreen
+                ? 'px-2.5 border-blue-600 bg-blue-700 text-white hover:bg-blue-800'
+                : 'w-6 justify-center border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            {fullscreen ? (
+              <>
+                <Minimize2 className="w-3 h-3" />
+                <span>Exit Full Screen (Esc)</span>
+              </>
+            ) : (
+              <Maximize2 className="w-3 h-3" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className={`flex-1 min-h-0 ${fullscreen ? 'max-w-5xl w-full mx-auto bg-white dark:bg-slate-900 shadow-xs border-x border-slate-200 dark:border-slate-800' : ''}`}>
+        <VisualDocEditor model={activeModule.documentModel} onChangeModel={updateModelFromVisual} />
+      </div>
+    </div>
+  );
+
+  const renderPdfPanel = (fullscreen: boolean) => (
+    <div
+      data-panel="pdf-preview"
+      className={
+        fullscreen
+          ? 'fixed inset-0 z-50 flex flex-col bg-slate-50 dark:bg-slate-950'
+          : 'flex flex-col flex-1 min-h-0'
+      }
+    >
+      <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 shrink-0">
+        <span className="flex items-center gap-2 min-w-0">
+          <Eye className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">Live Publication PDF Preview</span>
+        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!fullscreen && (
+            <button
+              type="button"
+              onClick={toggleRightPanelMinimized}
+              aria-label="Minimize PDF Preview panel"
+              title="Minimize PDF Preview panel (Alt+2)"
+              className="h-6 w-6 inline-flex items-center justify-center rounded border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <Minus className="w-3 h-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => toggleFullscreenPanel('pdf')}
+            aria-label={fullscreen ? 'Exit PDF Preview full screen' : 'Full screen PDF Preview'}
+            title={fullscreen ? 'Exit Full Screen (Esc / Alt+P)' : 'Full Screen PDF Preview (Alt+P)'}
+            className={`h-6 inline-flex items-center gap-1 rounded border text-[11px] whitespace-nowrap ${
+              fullscreen
+                ? 'px-2.5 border-blue-600 bg-blue-700 text-white hover:bg-blue-800'
+                : 'w-6 justify-center border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            {fullscreen ? (
+              <>
+                <Minimize2 className="w-3 h-3" />
+                <span>Exit Full Screen (Esc)</span>
+              </>
+            ) : (
+              <Maximize2 className="w-3 h-3" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 min-h-0">
+        <LivePdfViewer
+          model={activeModule.documentModel}
+          xmlContent={activeModule.xmlContent}
+          dmCode={activeModule.dmCode}
+          approvedStylesheetName={resources.approvedStylesheetName}
+          hasSyntaxError={Boolean(xmlParseError)}
+        />
+      </div>
+    </div>
+  );
+
+  // Panel width logic considering left/right minimization
+  const leftWidthStyle =
+    leftPanelMinimized
+      ? undefined
+      : rightPanelMinimized
+        ? { flex: 1 }
+        : { width: `${splitPercent}%` };
+  const rightWidthStyle =
+    rightPanelMinimized
+      ? undefined
+      : leftPanelMinimized
+        ? { flex: 1 }
+        : { width: `${100 - splitPercent}%` };
+
   return (
     <div
       className={`flex flex-col h-full bg-slate-50 dark:bg-slate-950 ${
-        isFullscreenWorkspace ? 'fixed inset-0 z-50' : ''
+        isWorkspaceFullscreen ? 'fixed inset-0 z-50' : ''
       }`}
     >
       {/* Workspace Control Strip */}
-      <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
           <label htmlFor="workspace-dm-select" className="text-xs font-medium text-slate-500 whitespace-nowrap">
             Data Module:
           </label>
@@ -227,7 +478,7 @@ export function AuthoringWorkspace() {
             id="workspace-dm-select"
             value={activeModule.id}
             onChange={(e) => setActiveModuleId(e.target.value)}
-            className="h-8 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs font-mono text-slate-900 dark:text-slate-100 max-w-80"
+            className="h-8 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 text-xs font-mono text-slate-900 dark:text-slate-100 max-w-72"
           >
             {projectModules.map((m) => (
               <option key={m.id} value={m.id}>
@@ -238,7 +489,7 @@ export function AuthoringWorkspace() {
           <ValidationStateLabel status={activeModule.validationStatus} />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {/* Mode Switcher */}
           <div className="inline-flex rounded border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 p-0.5">
             {modes.map((m) => (
@@ -246,7 +497,7 @@ export function AuthoringWorkspace() {
                 key={m.id}
                 type="button"
                 onClick={() => setWorkspaceMode(m.id)}
-                className={`px-2.5 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                className={`px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
                   workspaceMode === m.id
                     ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -259,24 +510,65 @@ export function AuthoringWorkspace() {
 
           <button
             type="button"
-            onClick={() => setInspectorOpen((o) => !o)}
-            className="h-8 px-2.5 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+            onClick={() => {
+              if (workspaceMode === 'visual-pdf') setWorkspaceMode('xml-visual');
+              toggleFullscreenPanel('xml');
+            }}
+            title="Full Screen XML Editor (Alt+X)"
+            className="h-8 px-2.5 inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
           >
-            {inspectorOpen ? 'Hide Inspector' : 'Show Inspector'}
+            <Code2 className="w-3.5 h-3.5" />
+            <span>XML Full</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setFullscreenWorkspace(!isFullscreenWorkspace)}
-            aria-label={isFullscreenWorkspace ? 'Exit fullscreen workspace' : 'Enter fullscreen workspace'}
+            onClick={() => {
+              if (workspaceMode === 'xml-pdf') setWorkspaceMode('xml-visual');
+              toggleFullscreenPanel('visual');
+            }}
+            title="Full Screen Editable Visual Document (Alt+V)"
+            className="h-8 px-2.5 inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>Doc Full</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleBottomInspector}
+            title="Minimize / Expand Bottom Inspector (Ctrl+J)"
+            className="h-8 px-2.5 inline-flex items-center gap-1 rounded border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            {bottomInspectorMinimized ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            <span>{bottomInspectorMinimized ? 'Show Bottom' : 'Minimize Bottom'}</span>
+          </button>
+
+          {anyPanelMinimized && (
+            <button
+              type="button"
+              onClick={restoreAllPanels}
+              title="Restore all minimized panels (Alt+R)"
+              className="h-8 px-2.5 inline-flex items-center gap-1 rounded border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-xs font-medium text-blue-800 dark:text-blue-300 hover:bg-blue-100 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore Panels</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setFullscreenPanel(isWorkspaceFullscreen ? 'none' : 'workspace')}
+            aria-label={isWorkspaceFullscreen ? 'Exit fullscreen workspace' : 'Enter fullscreen workspace'}
+            title={isWorkspaceFullscreen ? 'Exit Full Screen Workspace (Esc / Alt+W)' : 'Full Screen Workspace (Alt+W)'}
             className="h-8 w-8 inline-flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
-            {isFullscreenWorkspace ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            {isWorkspaceFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           </button>
         </div>
       </div>
 
-      {/* Malformed XML Alert (Preserves raw XML without overwriting last valid model) */}
+      {/* Malformed XML Alert */}
       {xmlParseError && (
         <div className="px-4 py-2 bg-red-50 dark:bg-red-950/60 border-b border-red-200 dark:border-red-900 flex items-center justify-between gap-2 text-xs text-red-800 dark:text-red-300">
           <div className="flex items-center gap-2">
@@ -298,118 +590,112 @@ export function AuthoringWorkspace() {
       {/* Split Authoring Viewport */}
       <div className="flex-1 flex flex-col min-h-0">
         <div ref={containerRef} className="flex-1 flex min-h-0 overflow-hidden">
-          {/* LEFT PANEL */}
-          <div style={{ width: `${splitPercent}%` }} className="flex flex-col min-w-0 border-r border-slate-200 dark:border-slate-800">
-            {workspaceMode === 'visual-pdf' ? (
-              <>
-                <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Editable Visual Document (Single Source of Truth)</span>
-                </div>
-                <div className="flex-1 min-h-0">
-                  <VisualDocEditor model={activeModule.documentModel} onChangeModel={updateModelFromVisual} />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                    <Code2 className="w-3.5 h-3.5" />
-                    <span>S1000D Issue 4.2 XML Source</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={handleFindInXml}
-                      className="h-6 px-2 inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <Search className="w-3 h-3" /> Find
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleFormatXml}
-                      className="h-6 px-2 inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      <Sparkles className="w-3 h-3" /> Format
-                    </button>
-                  </div>
-                </div>
-                <div className="flex-1 min-h-0" data-testid="monaco-xml-container">
-                  <Editor
-                    height="100%"
-                    defaultLanguage="xml"
-                    language="xml"
-                    theme={editorTheme === 'dark' ? 'vs-dark' : 'vs'}
-                    value={activeModule.xmlContent}
-                    onChange={handleXmlChange}
-                    onMount={handleMonacoMount}
-                    options={{
-                      minimap: { enabled: false },
-                      fontSize: 12.5,
-                      fontFamily: 'JetBrains Mono, monospace',
-                      lineNumbers: 'on',
-                      wordWrap: 'on',
-                      formatOnPaste: true,
-                      autoClosingBrackets: 'always',
-                      scrollBeyondLastLine: false,
-                      tabSize: 2,
-                    }}
-                  />
-                </div>
-              </>
-            )}
-          </div>
+          {/* LEFT PANEL (or minimized vertical dock) */}
+          {leftPanelMinimized ? (
+            <div
+              data-minimized="true"
+              className="w-10 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex flex-col items-center py-2 gap-3"
+            >
+              <button
+                type="button"
+                onClick={toggleLeftPanelMinimized}
+                aria-label={`Restore ${leftKind === 'xml' ? 'XML' : 'Editable Document'} panel`}
+                title="Restore Left Panel (Alt+1)"
+                className="h-7 w-7 inline-flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 [writing-mode:vertical-rl] rotate-180 select-none">
+                {leftKind === 'xml' ? 'XML Source' : 'Editable Doc'}
+              </span>
+            </div>
+          ) : (
+            <div style={leftWidthStyle} className="flex flex-col min-w-0 border-r border-slate-200 dark:border-slate-800">
+              {leftKind === 'visual' ? renderVisualPanel(false, 'left') : renderXmlPanel(false)}
+            </div>
+          )}
 
-          {/* Resize Handle */}
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize editor panels"
-            onMouseDown={() => {
-              draggingRef.current = true;
-            }}
-            className="w-1.5 cursor-col-resize bg-slate-200 dark:bg-slate-800 hover:bg-blue-500 transition-colors shrink-0"
-          />
+          {/* Resize Handle (only when both panels expanded) */}
+          {!leftPanelMinimized && !rightPanelMinimized && (
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize editor panels"
+              onMouseDown={() => {
+                draggingRef.current = true;
+              }}
+              className="w-1.5 cursor-col-resize bg-slate-200 dark:bg-slate-800 hover:bg-blue-500 transition-colors shrink-0"
+            />
+          )}
 
-          {/* RIGHT PANEL */}
-          <div style={{ width: `${100 - splitPercent}%` }} className="flex flex-col min-w-0">
-            {workspaceMode === 'xml-visual' ? (
-              <>
-                <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center justify-between text-xs font-medium text-slate-700 dark:text-slate-300">
-                  <span className="flex items-center gap-2">
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Editable Visual Document (Bidirectional Live Sync)</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-slate-500">{activeModule.dmType}</span>
-                </div>
-                <div className="flex-1 min-h-0">
-                  <VisualDocEditor model={activeModule.documentModel} onChangeModel={updateModelFromVisual} />
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="px-3 py-1.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Live Publication PDF Preview</span>
-                </div>
-                <div className="flex-1 min-h-0">
-                  <LivePdfViewer
-                    model={activeModule.documentModel}
-                    xmlContent={activeModule.xmlContent}
-                    dmCode={activeModule.dmCode}
-                    approvedStylesheetName={resources.approvedStylesheetName}
-                    hasSyntaxError={Boolean(xmlParseError)}
-                  />
-                </div>
-              </>
-            )}
-          </div>
+          {/* Center fallback if BOTH left & right panels are minimized */}
+          {leftPanelMinimized && rightPanelMinimized && (
+            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3 bg-slate-50 dark:bg-slate-950">
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                Both authoring panels are minimized.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleLeftPanelMinimized}
+                  className="h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium hover:bg-slate-50"
+                >
+                  Restore {leftKind === 'xml' ? 'XML Source' : 'Editable Document'} (Alt+1)
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleRightPanelMinimized}
+                  className="h-8 px-3 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium hover:bg-slate-50"
+                >
+                  Restore {rightKind === 'visual' ? 'Editable Document' : 'PDF Preview'} (Alt+2)
+                </button>
+                <button
+                  type="button"
+                  onClick={restoreAllPanels}
+                  className="h-8 px-3 rounded bg-blue-700 text-white text-xs font-medium hover:bg-blue-800"
+                >
+                  Restore All Panels (Alt+R)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* RIGHT PANEL (or minimized vertical dock) */}
+          {rightPanelMinimized ? (
+            <div
+              data-minimized="true"
+              className="w-10 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex flex-col items-center py-2 gap-3"
+            >
+              <button
+                type="button"
+                onClick={toggleRightPanelMinimized}
+                aria-label={`Restore ${rightKind === 'visual' ? 'Editable Document' : 'PDF Preview'} panel`}
+                title="Restore Right Panel (Alt+2)"
+                className="h-7 w-7 inline-flex items-center justify-center rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-50"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500 [writing-mode:vertical-rl] rotate-180 select-none">
+                {rightKind === 'visual' ? 'Editable Doc' : 'PDF Preview'}
+              </span>
+            </div>
+          ) : (
+            <div style={rightWidthStyle} className="flex flex-col min-w-0">
+              {rightKind === 'visual' ? renderVisualPanel(false, 'right') : renderPdfPanel(false)}
+            </div>
+          )}
         </div>
 
-        {/* Secondary Inspector Panel */}
-        {inspectorOpen && (
-          <div className="h-52 shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col">
-            <div className="px-3 border-b border-slate-200 dark:border-slate-800 flex items-center gap-4 text-xs">
+        {/* Bottom Inspector Panel (Always keeps tab strip visible so minimized state is 1-click restorable) */}
+        <div
+          data-testid="bottom-inspector-panel"
+          data-minimized={bottomInspectorMinimized ? 'true' : 'false'}
+          className={`${
+            bottomInspectorMinimized ? 'h-9' : 'h-52'
+          } shrink-0 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col transition-[height] duration-150`}
+        >
+          <div className="px-3 h-9 shrink-0 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-4 overflow-x-auto">
               {(
                 [
                   ['validation', `Validation Findings (${activeModule.validationResult?.findings.length || 0})`],
@@ -424,7 +710,7 @@ export function AuthoringWorkspace() {
                   type="button"
                   onClick={() => setInspectorTab(tabId)}
                   className={`py-2 font-medium border-b-2 transition-colors whitespace-nowrap ${
-                    inspectorTab === tabId
+                    !bottomInspectorMinimized && inspectorTab === tabId
                       ? 'border-blue-700 text-blue-800 dark:text-blue-400'
                       : 'border-transparent text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
@@ -434,6 +720,29 @@ export function AuthoringWorkspace() {
               ))}
             </div>
 
+            <button
+              type="button"
+              onClick={toggleBottomInspector}
+              aria-label={bottomInspectorMinimized ? 'Expand bottom panel' : 'Minimize bottom panel'}
+              aria-expanded={!bottomInspectorMinimized}
+              title={bottomInspectorMinimized ? 'Expand Bottom Panel (Ctrl+J)' : 'Minimize Bottom Panel (Ctrl+J)'}
+              className="h-6 px-2 inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 whitespace-nowrap"
+            >
+              {bottomInspectorMinimized ? (
+                <>
+                  <ChevronUp className="w-3.5 h-3.5" />
+                  <span>Expand</span>
+                </>
+              ) : (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  <span>Minimize</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {!bottomInspectorMinimized && (
             <div className="flex-1 overflow-y-auto p-3 text-xs">
               {inspectorTab === 'validation' && (
                 <table className="w-full text-left border-collapse">
@@ -585,9 +894,14 @@ export function AuthoringWorkspace() {
                 </div>
               )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+
+      {/* Dedicated Panel-Level Full Screen Overlays */}
+      {isXmlFullscreen && renderXmlPanel(true)}
+      {isVisualFullscreen && renderVisualPanel(true, 'right')}
+      {isPdfFullscreen && renderPdfPanel(true)}
     </div>
   );
 }
