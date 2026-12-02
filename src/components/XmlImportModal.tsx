@@ -402,7 +402,14 @@ export function XmlImportModal() {
                       </div>
 
                       {c.status === 'error' ? (
-                        <p className="text-red-700 dark:text-red-400 pl-6">{c.errorMessage}</p>
+                        <div className="pl-6 space-y-1">
+                          <p className="text-red-700 dark:text-red-400">{c.errorMessage}</p>
+                          {/XXE|DOCTYPE|ENTITY/i.test(c.errorMessage || '') && (
+                            <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                              Tip: Remove custom &lt;!ENTITY&gt; expansion or non-S1000D &lt;!DOCTYPE&gt; headers; standard &lt;!DOCTYPE dmodule&gt; and unparsed ICN NDATA declarations are auto-sanitized.
+                            </p>
+                          )}
+                        </div>
                       ) : (
                         <div className="pl-6 text-slate-600 dark:text-slate-400 space-y-0.5">
                           <div className="flex flex-wrap items-center gap-2">
@@ -417,6 +424,11 @@ export function XmlImportModal() {
                             </span>
                           </div>
                           <div className="text-slate-700 dark:text-slate-300 truncate">{c.techName}</div>
+                          {c.doctypeStripped && (
+                            <div className="text-[11px] text-blue-700 dark:text-blue-400">
+                              Standard S1000D &lt;!DOCTYPE dmodule&gt; / ICN notation prolog safely stripped for XXE &amp; Issue 4.2 compliance.
+                            </div>
+                          )}
                           {c.status === 'duplicate' && (
                             <div className="text-amber-700 dark:text-amber-400">
                               Duplicate DMC already exists in this project — will follow selected duplicate policy.

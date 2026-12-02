@@ -21,28 +21,180 @@ export interface XmlParseResult {
   };
 }
 
+export interface DoctypeSanitizeResult {
+  safe: boolean;
+  sanitizedXml: string;
+  strippedDoctype: boolean;
+  errorMessage: string | null;
+}
+
+function findDoctypeEnd(xml: string, startIdx: number): number {
+  let quote: '"' | "'" | null = null;
+  let bracketDepth = 0;
+  for (let i = startIdx; i < xml.length; i++) {
+    const ch = xml[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '<' && xml.slice(i, i + 4) === '<!--') {
+      const commentEnd = xml.indexOf('-->', i + 4);
+      if (commentEnd === -1) return -1;
+      i = commentEnd + 2;
+      continue;
+    }
+    if (ch === '[') {
+      bracketDepth += 1;
+      continue;
+    }
+    if (ch === ']') {
+      if (bracketDepth > 0) bracketDepth -= 1;
+      continue;
+    }
+    if (ch === '>' && bracketDepth === 0) {
+      return i;
+    }
+  }
+  return -1;
+}
+
+function isSafeS1000dInternalSubset(subset: string): boolean {
+  // Strip comments and whitespace, then verify only <!NOTATION ...> and unparsed <!ENTITY ... NDATA ...> exist
+  let remaining = subset.replace(/<!--[\s\S]*?-->/g, '').trim();
+  const safeNotationRe = /^<!NOTATION\s+[A-Za-z0-9._:-]+\s+(?:PUBLIC\s+(?:"[^"]*"|'[^']*')(?:\s+(?:"[^"]*"|'[^']*'))?|SYSTEM\s+(?:"[^"]*"|'[^']*'))\s*>/i;
+  const safeNdataEntityRe = /^<!ENTITY\s+(?!%)[A-Za-z0-9._:-]+\s+(?:SYSTEM\s+(?:"[^"]*"|'[^']*')|PUBLIC\s+(?:"[^"]*"|'[^']*')\s+(?:"[^"]*"|'[^']*'))\s+NDATA\s+[A-Za-z0-9._:-]+\s*>/i;
+
+  while (remaining.length > 0) {
+    const nMatch = safeNotationRe.exec(remaining);
+    if (nMatch) {
+      remaining = remaining.slice(nMatch[0].length).trim();
+      continue;
+    }
+    const eMatch = safeNdataEntityRe.exec(remaining);
+    if (eMatch) {
+      remaining = remaining.slice(eMatch[0].length).trim();
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
+
+export function sanitizeS1000dDoctype(xml: string): DoctypeSanitizeResult {
+  const doctypeMatch = /<!DOCTYPE\b/i.exec(xml);
+  let workingXml = xml;
+  let strippedDoctype = false;
+
+  if (doctypeMatch) {
+    const startIdx = doctypeMatch.index;
+    const endIdx = findDoctypeEnd(xml, startIdx);
+    if (endIdx === -1) {
+      return {
+        safe: false,
+        sanitizedXml: xml,
+        strippedDoctype: false,
+        errorMessage: 'Malformed <!DOCTYPE> declaration.',
+      };
+    }
+
+    const fullDecl = xml.slice(startIdx, endIdx + 1);
+    const bracketStart = fullDecl.indexOf('[');
+    const bracketEnd = fullDecl.lastIndexOf(']');
+    const headerPart = (bracketStart >= 0 ? fullDecl.slice(0, bracketStart) : fullDecl.slice(0, -1)).trim();
+    const validHeader = /^<!DOCTYPE\s+dmodule(?:\s+(?:SYSTEM\s+(?:"[^"]*"|'[^']*')|PUBLIC\s+(?:"[^"]*"|'[^']*')\s+(?:"[^"]*"|'[^']*')))?\s*$/i.test(
+      headerPart
+    );
+
+    if (!validHeader) {
+      return {
+        safe: false,
+        sanitizedXml: xml,
+        strippedDoctype: false,
+        errorMessage:
+          'Only standard S1000D <!DOCTYPE dmodule> declarations are permitted; custom DOCTYPE declarations are blocked by XXE security policy.',
+      };
+    }
+
+    if (bracketStart >= 0) {
+      if (bracketEnd <= bracketStart) {
+        return {
+          safe: false,
+          sanitizedXml: xml,
+          strippedDoctype: false,
+          errorMessage: 'Malformed <!DOCTYPE> internal subset.',
+        };
+      }
+      const subset = fullDecl.slice(bracketStart + 1, bracketEnd);
+      if (!isSafeS1000dInternalSubset(subset)) {
+        return {
+          safe: false,
+          sanitizedXml: xml,
+          strippedDoctype: false,
+          errorMessage:
+            'XML ENTITY / DTD declarations inside DOCTYPE are prohibited by security policy (XXE protection). Only <!NOTATION> and unparsed NDATA graphic entities are allowed.',
+        };
+      }
+    }
+
+    // Safely strip the S1000D <!DOCTYPE dmodule ...> prolog so the parser never resolves external DTDs/entities
+    workingXml = (xml.slice(0, startIdx) + xml.slice(endIdx + 1)).replace(/\n{3,}/g, '\n\n');
+    strippedDoctype = true;
+  }
+
+  // Ensure no remaining DOCTYPE, ENTITY, ELEMENT, or ATTLIST declarations exist
+  if (/<!DOCTYPE\b/i.test(workingXml)) {
+    return {
+      safe: false,
+      sanitizedXml: xml,
+      strippedDoctype: false,
+      errorMessage: 'Multiple XML DOCTYPE declarations are prohibited by security policy (XXE protection).',
+    };
+  }
+  if (/<!ENTITY\b/i.test(workingXml)) {
+    return {
+      safe: false,
+      sanitizedXml: xml,
+      strippedDoctype: false,
+      errorMessage: 'XML ENTITY declarations are prohibited by security policy (XXE protection).',
+    };
+  }
+  if (/<!ELEMENT\b/i.test(workingXml) || /<!ATTLIST\b/i.test(workingXml)) {
+    return {
+      safe: false,
+      sanitizedXml: xml,
+      strippedDoctype: false,
+      errorMessage: 'Inline DTD declarations are prohibited by security policy.',
+    };
+  }
+
+  return {
+    safe: true,
+    sanitizedXml: workingXml,
+    strippedDoctype,
+    errorMessage: null,
+  };
+}
+
 export function detectUnsafeXml(xml: string): string | null {
-  if (/<!DOCTYPE\b/i.test(xml)) {
-    return 'XML DOCTYPE declarations are prohibited by security policy (XXE protection).';
-  }
-  if (/<!ENTITY\b/i.test(xml)) {
-    return 'XML ENTITY declarations are prohibited by security policy (XXE protection).';
-  }
-  if (/<!ELEMENT\b/i.test(xml) || /<!ATTLIST\b/i.test(xml)) {
-    return 'Inline DTD declarations are prohibited by security policy.';
-  }
-  return null;
+  const res = sanitizeS1000dDoctype(xml);
+  return res.safe ? null : res.errorMessage;
 }
 
 export function parseXmlDomSafe(xml: string): {
   doc: XmlDocument | null;
   errors: Array<{ level: 'warning' | 'error' | 'fatal'; message: string; line: number; column: number }>;
+  sanitizedXml?: string;
+  strippedDoctype?: boolean;
 } {
-  const unsafe = detectUnsafeXml(xml);
-  if (unsafe) {
+  const sanitized = sanitizeS1000dDoctype(xml);
+  if (!sanitized.safe) {
     return {
       doc: null,
-      errors: [{ level: 'fatal', message: unsafe, line: 1, column: 1 }],
+      errors: [{ level: 'fatal', message: sanitized.errorMessage || 'Unsafe XML rejected (XXE protection).', line: 1, column: 1 }],
     };
   }
 
@@ -63,14 +215,14 @@ export function parseXmlDomSafe(xml: string): {
   });
 
   try {
-    const doc = parser.parseFromString(xml, 'text/xml');
+    const doc = parser.parseFromString(sanitized.sanitizedXml, 'text/xml');
     if (!doc || !doc.documentElement) {
       if (errors.length === 0) {
         errors.push({ level: 'fatal', message: 'Empty or invalid XML document root.', line: 1, column: 1 });
       }
       return { doc: null, errors };
     }
-    return { doc, errors };
+    return { doc, errors, sanitizedXml: sanitized.sanitizedXml, strippedDoctype: sanitized.strippedDoctype };
   } catch (err) {
     errors.push({
       level: 'fatal',

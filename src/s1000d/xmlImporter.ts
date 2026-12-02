@@ -7,7 +7,7 @@ import type {
   ValidationResult,
 } from './types';
 import { validateS1000dDocument } from './validator';
-import { detectUnsafeXml, parseS1000dXml } from './xmlEngine';
+import { parseS1000dXml, sanitizeS1000dDoctype } from './xmlEngine';
 
 export const MAX_XML_IMPORT_BYTES = 10 * 1024 * 1024;
 
@@ -20,6 +20,7 @@ export interface XmlImportCandidate {
   filename: string;
   fileSizeBytes: number;
   xmlContent: string;
+  doctypeStripped: boolean;
   status: XmlImportCandidateStatus;
   errorMessage: string | null;
   parseError: { message: string; line: number; column: number } | null;
@@ -100,6 +101,7 @@ export function inspectXmlImportCandidate(params: {
       filename: params.filename,
       fileSizeBytes: sizeBytes,
       xmlContent: raw,
+      doctypeStripped: false,
       status: 'error',
       errorMessage: 'XML file is empty.',
       parseError: null,
@@ -122,6 +124,7 @@ export function inspectXmlImportCandidate(params: {
       filename: params.filename,
       fileSizeBytes: sizeBytes,
       xmlContent: '',
+      doctypeStripped: false,
       status: 'error',
       errorMessage: `File exceeds ${Math.round(MAX_XML_IMPORT_BYTES / (1024 * 1024))} MB XML import limit.`,
       parseError: null,
@@ -138,13 +141,15 @@ export function inspectXmlImportCandidate(params: {
     };
   }
 
-  const unsafeReason = detectUnsafeXml(raw);
-  if (unsafeReason) {
+  const sanitized = sanitizeS1000dDoctype(raw);
+  if (!sanitized.safe) {
+    const unsafeReason = sanitized.errorMessage || 'Unsafe XML rejected by XXE security policy.';
     return {
       id: baseId,
       filename: params.filename,
       fileSizeBytes: sizeBytes,
       xmlContent: '',
+      doctypeStripped: false,
       status: 'error',
       errorMessage: unsafeReason,
       parseError: { message: unsafeReason, line: 1, column: 1 },
@@ -161,18 +166,20 @@ export function inspectXmlImportCandidate(params: {
     };
   }
 
-  const parsed = parseS1000dXml(raw);
-  const valRes = validateS1000dDocument({ xmlContent: raw, resources: params.resources });
+  const workingXml = sanitized.sanitizedXml;
+  const parsed = parseS1000dXml(workingXml);
+  const valRes = validateS1000dDocument({ xmlContent: workingXml, resources: params.resources });
 
   if (!parsed.ok || !parsed.model) {
-    const looksLikeDmodule = /<(?:\w+:)?dmodule\b/i.test(raw);
+    const looksLikeDmodule = /<(?:\w+:)?dmodule\b/i.test(workingXml);
     if (looksLikeDmodule) {
       const fallbackModel = createFallbackDraftModel(params.filename);
       return {
         id: baseId,
         filename: params.filename,
         fileSizeBytes: sizeBytes,
-        xmlContent: raw,
+        xmlContent: workingXml,
+        doctypeStripped: sanitized.strippedDoctype,
         status: 'malformed_draft',
         errorMessage: parsed.error?.message || 'Malformed S1000D XML — open in XML Editor to repair syntax.',
         parseError: parsed.error || { message: 'Malformed XML', line: 1, column: 1 },
@@ -193,7 +200,8 @@ export function inspectXmlImportCandidate(params: {
       id: baseId,
       filename: params.filename,
       fileSizeBytes: sizeBytes,
-      xmlContent: raw,
+      xmlContent: workingXml,
+      doctypeStripped: sanitized.strippedDoctype,
       status: 'error',
       errorMessage:
         parsed.error?.message ||
@@ -221,7 +229,8 @@ export function inspectXmlImportCandidate(params: {
     id: baseId,
     filename: params.filename,
     fileSizeBytes: sizeBytes,
-    xmlContent: raw,
+    xmlContent: workingXml,
+    doctypeStripped: sanitized.strippedDoctype,
     status: existing ? 'duplicate' : 'ready',
     errorMessage: null,
     parseError: null,
