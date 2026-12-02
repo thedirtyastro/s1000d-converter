@@ -38,6 +38,7 @@ import { createSeedDataModules, createSeedProject, createSeedSourceDocument, DEF
 import type { DataModuleType, NormalizedDocumentModel, ProjectConfig, ValidationResources } from './src/s1000d/types.ts';
 import { validateS1000dDocument } from './src/s1000d/validator.ts';
 import { generateDataModuleFromClassifiedBlocks, parseS1000dXml, serializeS1000dXml } from './src/s1000d/xmlEngine.ts';
+import { inspectXmlImportCandidate, type XmlDuplicateStrategy } from './src/s1000d/xmlImporter.ts';
 
 dotenv.config();
 
@@ -822,6 +823,166 @@ async function startServer() {
     } catch (err) {
       console.error('POST /api/conversions/:id/generate-xml error:', err);
       res.status(500).json({ error: 'Failed to generate S1000D XML.' });
+    }
+  });
+
+  app.post('/api/projects/:id/import-xml', requireAuth, async (req: AuthRequest, res: Response) => {
+    try {
+      const proj = await verifyProjectOwnership(String(req.params.id), req.dbUserId!);
+      if (!proj) return res.status(404).json({ error: 'Project not found.' });
+
+      const files = Array.isArray(req.body?.files) ? req.body.files : [];
+      if (files.length === 0) {
+        return res.status(400).json({ error: 'files array is required.' });
+      }
+      const duplicateStrategy: XmlDuplicateStrategy =
+        req.body?.duplicateStrategy === 'replace' || req.body?.duplicateStrategy === 'skip'
+          ? req.body.duplicateStrategy
+          : 'import_copy';
+
+      const resources = await getProjectValidationResources(proj.id);
+      const existingRows = await db.select().from(dataModules).where(eq(dataModules.projectId, proj.id));
+      const existingDms = existingRows.map((row) => ({
+        id: row.id,
+        projectId: row.projectId,
+        sourceDocumentId: row.sourceDocumentId,
+        dmCode: row.dmCode,
+        dmCodeParts: row.dmCodeParts as never,
+        dmType: row.dmType as DataModuleType,
+        techName: row.techName,
+        infoName: row.infoName,
+        issueNumber: row.issueNumber,
+        inWork: row.inWork,
+        validationStatus: row.validationStatus as never,
+        reviewStatus: row.reviewStatus as never,
+        currentVersionNumber: row.currentVersionNumber,
+        xmlContent: row.xmlContent,
+        documentModel: {} as never,
+        traceability: [],
+        validationResult: null,
+        versions: [],
+        reviewStages: {} as never,
+        reviewComments: [],
+        approvalRecords: [],
+        updatedAt: row.updatedAt.toISOString(),
+      }));
+
+      const results: Array<{ filename: string; status: string; dmCode?: string; error?: string }> = [];
+
+      for (const item of files) {
+        const filename = String(item?.filename || 'imported.xml');
+        const xmlContent = typeof item?.xmlContent === 'string' ? item.xmlContent : '';
+        const cand = inspectXmlImportCandidate({
+          filename,
+          xmlContent,
+          resources,
+          existingModules: existingDms,
+          projectId: proj.id,
+        });
+
+        if (cand.status === 'error' || !cand.model) {
+          results.push({ filename, status: 'rejected', error: cand.errorMessage || 'Invalid XML' });
+          continue;
+        }
+
+        if (cand.duplicateModuleId && duplicateStrategy === 'skip') {
+          results.push({ filename, status: 'skipped', dmCode: cand.dmCode });
+          continue;
+        }
+
+        const valStatus = cand.status === 'malformed_draft' ? 'FAIL' : cand.validationResult?.overallStatus || 'PENDING';
+
+        if (cand.duplicateModuleId && duplicateStrategy === 'replace') {
+          const existing = existingRows.find((r) => r.id === cand.duplicateModuleId);
+          const nextVer = (existing?.currentVersionNumber || 1) + 1;
+          await db
+            .update(dataModules)
+            .set({
+              dmCode: cand.dmCode,
+              dmCodeParts: cand.model.dmCode as unknown as Record<string, string>,
+              dmType: cand.dmType,
+              techName: cand.techName,
+              infoName: cand.infoName,
+              issueNumber: cand.issueNumber,
+              inWork: cand.inWork,
+              validationStatus: valStatus,
+              reviewStatus: existing?.reviewStatus === 'approved' ? 'invalidated' : 'draft',
+              currentVersionNumber: nextVer,
+              xmlContent: cand.xmlContent,
+              updatedAt: new Date(),
+            })
+            .where(eq(dataModules.id, cand.duplicateModuleId));
+
+          await db
+            .update(documentModels)
+            .set({ modelJson: cand.model as unknown as Record<string, unknown>, updatedAt: new Date() })
+            .where(eq(documentModels.dataModuleId, cand.duplicateModuleId));
+
+          await db.insert(xmlVersions).values({
+            dataModuleId: cand.duplicateModuleId,
+            versionNumber: nextVer,
+            authorEmail: req.user?.email || 'user',
+            changeSummary: `Replaced via XML import (${filename})`,
+            xmlContent: cand.xmlContent,
+            validationState: valStatus,
+            reviewState: existing?.reviewStatus === 'approved' ? 'invalidated' : 'draft',
+            isApprovedSnapshot: false,
+          });
+
+          results.push({ filename, status: 'replaced', dmCode: cand.dmCode });
+          continue;
+        }
+
+        const [inserted] = await db
+          .insert(dataModules)
+          .values({
+            projectId: proj.id,
+            sourceDocumentId: null,
+            dmCode: cand.dmCode,
+            dmCodeParts: cand.model.dmCode as unknown as Record<string, string>,
+            dmType: cand.dmType,
+            techName: cand.techName,
+            infoName: cand.infoName,
+            issueNumber: cand.issueNumber,
+            inWork: cand.inWork,
+            validationStatus: valStatus,
+            reviewStatus: 'draft',
+            currentVersionNumber: 1,
+            xmlContent: cand.xmlContent,
+          })
+          .returning();
+
+        await db.insert(documentModels).values({
+          dataModuleId: inserted.id,
+          modelJson: cand.model as unknown as Record<string, unknown>,
+        });
+
+        await db.insert(xmlVersions).values({
+          dataModuleId: inserted.id,
+          versionNumber: 1,
+          authorEmail: req.user?.email || 'user',
+          changeSummary: `Imported S1000D XML file: ${filename}`,
+          xmlContent: cand.xmlContent,
+          validationState: valStatus,
+          reviewState: 'draft',
+          isApprovedSnapshot: false,
+        });
+
+        await writeAuditLog({
+          projectId: proj.id,
+          dataModuleId: inserted.id,
+          actorEmail: req.user?.email || 'user',
+          action: 'XML_FILE_IMPORTED',
+          details: { filename, dmCode: cand.dmCode },
+        });
+
+        results.push({ filename, status: 'imported', dmCode: cand.dmCode });
+      }
+
+      res.status(201).json({ results });
+    } catch (err) {
+      console.error('POST /api/projects/:id/import-xml error:', err);
+      res.status(500).json({ error: 'Failed to import S1000D XML files.' });
     }
   });
 

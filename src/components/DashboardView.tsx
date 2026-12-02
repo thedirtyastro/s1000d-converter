@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRight, CheckCircle2, FileCheck2, FileText, FolderKanban, Upload } from 'lucide-react';
+import { AlertTriangle, ArrowRight, CheckCircle2, FileCheck2, FileText, FolderKanban, FolderOpen, Upload } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore';
 import { ReviewStateLabel, ValidationStateLabel } from './StatusBadge';
 
@@ -10,6 +10,7 @@ export function DashboardView() {
   const auditLogs = useStudioStore((s) => s.auditLogs);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
   const setActiveModuleId = useStudioStore((s) => s.setActiveModuleId);
+  const setXmlImportModalOpen = useStudioStore((s) => s.setXmlImportModalOpen);
 
   const project = projects.find((p) => p.id === activeProjectId) || projects[0];
   const modules = dataModules.filter((m) => m.projectId === project?.id);
@@ -51,6 +52,14 @@ export function DashboardView() {
           >
             <Upload className="w-4 h-4" />
             <span>Import Technical PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setXmlImportModalOpen(true)}
+            className="h-9 px-4 inline-flex items-center gap-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <FolderOpen className="w-4 h-4" />
+            <span>Import XML Files</span>
           </button>
           <button
             type="button"

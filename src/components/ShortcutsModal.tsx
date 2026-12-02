@@ -8,6 +8,7 @@ const SHORTCUT_GROUPS: Array<{
   {
     title: 'Panels & Navigation',
     items: [
+      { keys: ['Ctrl / Cmd', 'O'], description: 'Open / Import S1000D XML Files' },
       { keys: ['Ctrl / Cmd', 'B'], description: 'Minimize / Expand Sidebar' },
       { keys: ['Ctrl / Cmd', 'J'], description: 'Minimize / Expand Bottom Inspector Panel' },
       { keys: ['Alt', '1'], description: 'Minimize / Restore Left Authoring Panel' },

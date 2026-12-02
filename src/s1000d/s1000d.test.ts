@@ -10,6 +10,11 @@ import { createSeedDataModules, createSeedProject, DEFAULT_EMPTY_RESOURCES } fro
 import { extractBrexRulesFromXml, validateS1000dDocument } from './validator';
 import { computeXmlDiff } from './xmlDiff';
 import { generateDataModuleFromClassifiedBlocks, parseS1000dXml, serializeS1000dXml } from './xmlEngine';
+import {
+  buildDataModuleFromXmlImport,
+  inspectXmlImportCandidate,
+  SAMPLE_IMPORTABLE_S1000D_XML,
+} from './xmlImporter';
 
 test('DMC formatting and strict validation catches missing and invalid fields without inventing values', () => {
   const validDmc = {
@@ -233,4 +238,107 @@ test('End-to-end conversion, live PDF publication, XML diff, and ZIP archive exp
   assert.ok(loadedZip.file('reports/review-records.json'));
   assert.ok(loadedZip.file('reports/traceability-report.json'));
   assert.ok(pkg.missingDependencies.length > 0);
+});
+
+test('XML file importer inspects S1000D XML, enforces XXE protection, handles duplicates, and supports malformed draft opening', () => {
+  const project = createSeedProject();
+  const seedDms = createSeedDataModules(project);
+
+  // 1. Valid S1000D XML import
+  const validCand = inspectXmlImportCandidate({
+    filename: 'DMC-AEROX7-A-29-21-00-00A-720A-A.xml',
+    xmlContent: SAMPLE_IMPORTABLE_S1000D_XML,
+    resources: DEFAULT_EMPTY_RESOURCES,
+    existingModules: seedDms,
+    projectId: project.id,
+  });
+  assert.equal(validCand.status, 'ready');
+  assert.equal(validCand.dmCode, 'DMC-AEROX7-A-29-21-00-00A-720A-A');
+  assert.equal(validCand.dmType, 'procedural');
+  assert.equal(validCand.techName, 'Auxiliary Hydraulic Reservoir Module');
+  assert.ok(validCand.blockCount >= 5);
+
+  const built = buildDataModuleFromXmlImport({
+    candidate: validCand,
+    projectId: project.id,
+    actorEmail: 'author@aerotech.example',
+    existingModules: seedDms,
+    duplicateStrategy: 'import_copy',
+  });
+  assert.equal(built.action, 'create');
+  assert.ok(built.record);
+  assert.equal(built.record?.validationStatus, 'PENDING');
+  assert.equal(built.record?.reviewStatus, 'draft');
+
+  // 2. Duplicate DMC detection + replace vs skip
+  const dupCand = inspectXmlImportCandidate({
+    filename: 'duplicate.xml',
+    xmlContent: seedDms[0].xmlContent,
+    resources: DEFAULT_EMPTY_RESOURCES,
+    existingModules: seedDms,
+    projectId: project.id,
+  });
+  assert.equal(dupCand.status, 'duplicate');
+  assert.equal(dupCand.duplicateModuleId, seedDms[0].id);
+
+  const skipped = buildDataModuleFromXmlImport({
+    candidate: dupCand,
+    projectId: project.id,
+    actorEmail: 'author@aerotech.example',
+    existingModules: seedDms,
+    duplicateStrategy: 'skip',
+  });
+  assert.equal(skipped.action, 'skip');
+  assert.equal(skipped.record, null);
+
+  const replaced = buildDataModuleFromXmlImport({
+    candidate: dupCand,
+    projectId: project.id,
+    actorEmail: 'author@aerotech.example',
+    existingModules: seedDms,
+    duplicateStrategy: 'replace',
+  });
+  assert.equal(replaced.action, 'replace');
+  assert.equal(replaced.record?.id, seedDms[0].id);
+  assert.equal(replaced.record?.currentVersionNumber, seedDms[0].currentVersionNumber + 1);
+
+  // 3. XXE rejection and non-dmodule XML rejection
+  const xxeCand = inspectXmlImportCandidate({
+    filename: 'xxe.xml',
+    xmlContent: '<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><dmodule/>',
+    resources: DEFAULT_EMPTY_RESOURCES,
+    existingModules: seedDms,
+    projectId: project.id,
+  });
+  assert.equal(xxeCand.status, 'error');
+  assert.ok(xxeCand.errorMessage?.includes('XXE'));
+
+  const wrongRootCand = inspectXmlImportCandidate({
+    filename: 'other.xml',
+    xmlContent: '<?xml version="1.0"?><catalog><item>Test</item></catalog>',
+    resources: DEFAULT_EMPTY_RESOURCES,
+    existingModules: seedDms,
+    projectId: project.id,
+  });
+  assert.equal(wrongRootCand.status, 'error');
+  assert.ok(wrongRootCand.errorMessage?.includes('<dmodule>'));
+
+  // 4. Malformed <dmodule> draft opens as malformed_draft with FAIL validation so author can repair in XML Editor
+  const brokenDmCand = inspectXmlImportCandidate({
+    filename: 'broken-draft.xml',
+    xmlContent: '<dmodule><identAndStatusSection><dmTitle><techName>Broken</techName></dmodule>',
+    resources: DEFAULT_EMPTY_RESOURCES,
+    existingModules: seedDms,
+    projectId: project.id,
+  });
+  assert.equal(brokenDmCand.status, 'malformed_draft');
+  const builtBroken = buildDataModuleFromXmlImport({
+    candidate: brokenDmCand,
+    projectId: project.id,
+    actorEmail: 'author@aerotech.example',
+    existingModules: seedDms,
+    duplicateStrategy: 'import_copy',
+  });
+  assert.equal(builtBroken.action, 'create');
+  assert.equal(builtBroken.record?.validationStatus, 'FAIL');
 });

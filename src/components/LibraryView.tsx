@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Search } from 'lucide-react';
+import { FolderOpen, Search } from 'lucide-react';
 import { useStudioStore } from '../store/useStudioStore';
 import { ReviewStateLabel, ValidationStateLabel } from './StatusBadge';
 
@@ -8,6 +8,7 @@ export function LibraryView() {
   const dataModules = useStudioStore((s) => s.dataModules);
   const setActiveModuleId = useStudioStore((s) => s.setActiveModuleId);
   const setActiveNav = useStudioStore((s) => s.setActiveNav);
+  const setXmlImportModalOpen = useStudioStore((s) => s.setXmlImportModalOpen);
 
   const [query, setQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -57,6 +58,14 @@ export function LibraryView() {
             <option value="fault">Fault Isolation</option>
             <option value="ipd">IPD</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setXmlImportModalOpen(true)}
+            className="h-8 px-3 inline-flex items-center gap-1.5 rounded bg-blue-700 hover:bg-blue-800 text-xs font-medium text-white whitespace-nowrap"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span>Import XML Files</span>
+          </button>
         </div>
       </div>
 

@@ -13,6 +13,7 @@ import { Sidebar } from './components/Sidebar';
 import { TopToolbar } from './components/TopToolbar';
 import { ValidationCenterView } from './components/ValidationCenterView';
 import { VersionHistoryView } from './components/VersionHistoryView';
+import { XmlImportModal } from './components/XmlImportModal';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { parseS1000dXml } from './s1000d/xmlEngine';
 import { validateS1000dDocument } from './s1000d/validator';
@@ -32,6 +33,11 @@ function StudioShell() {
       const st = useStudioStore.getState();
 
       if (e.key === 'Escape') {
+        if (st.xmlImportModalOpen) {
+          e.preventDefault();
+          st.setXmlImportModalOpen(false);
+          return;
+        }
         if (st.shortcutsModalOpen) {
           e.preventDefault();
           st.setShortcutsModalOpen(false);
@@ -45,6 +51,14 @@ function StudioShell() {
       }
 
       const mod = e.ctrlKey || e.metaKey;
+
+      // Ctrl/Cmd + O -> Open / Import S1000D XML Files
+      if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        e.stopPropagation();
+        st.toggleXmlImportModal();
+        return;
+      }
 
       // Ctrl/Cmd + B -> Minimize / Expand Sidebar
       if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
@@ -267,6 +281,7 @@ function StudioShell() {
         </main>
       </div>
       <ShortcutsModal />
+      <XmlImportModal />
     </div>
   );
 }

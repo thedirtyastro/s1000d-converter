@@ -1,4 +1,4 @@
-import { Download, Eye, FileCheck2, Keyboard, LogIn, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Save, Sun } from 'lucide-react';
+import { Download, Eye, FileCheck2, FolderOpen, Keyboard, LogIn, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Save, Sun } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useStudioStore } from '../store/useStudioStore';
 import { ReviewStateLabel, ValidationStateLabel } from './StatusBadge';
@@ -20,6 +20,7 @@ export function TopToolbar() {
   const sidebarMinimized = useStudioStore((s) => s.sidebarMinimized);
   const toggleSidebarMinimized = useStudioStore((s) => s.toggleSidebarMinimized);
   const toggleShortcutsModal = useStudioStore((s) => s.toggleShortcutsModal);
+  const setXmlImportModalOpen = useStudioStore((s) => s.setXmlImportModalOpen);
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
   const activeModule = dataModules.find((m) => m.id === activeModuleId);
@@ -130,6 +131,16 @@ export function TopToolbar() {
         >
           <Eye className="w-3.5 h-3.5" />
           <span>Preview</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setXmlImportModalOpen(true)}
+          title="Open or import S1000D XML files (Ctrl+O)"
+          className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
+        >
+          <FolderOpen className="w-3.5 h-3.5" />
+          <span>Open XML</span>
         </button>
 
         <button

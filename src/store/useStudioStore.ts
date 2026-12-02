@@ -19,6 +19,11 @@ import type {
 } from '../s1000d/types';
 import { validateS1000dDocument } from '../s1000d/validator';
 import { generateDataModuleFromClassifiedBlocks, parseS1000dXml, serializeS1000dXml } from '../s1000d/xmlEngine';
+import {
+  buildDataModuleFromXmlImport,
+  type XmlDuplicateStrategy,
+  type XmlImportCandidate,
+} from '../s1000d/xmlImporter';
 
 export type NavSection =
   | 'dashboard'
@@ -79,6 +84,8 @@ interface StudioState {
   leftPanelMinimized: boolean;
   rightPanelMinimized: boolean;
   shortcutsModalOpen: boolean;
+  xmlImportModalOpen: boolean;
+  pendingXmlFiles: Array<{ filename: string; content: string; size: number }>;
   cloudSynced: boolean;
 
   setActiveNav: (nav: NavSection) => void;
@@ -99,6 +106,10 @@ interface StudioState {
   toggleRightPanelMinimized: () => void;
   setShortcutsModalOpen: (v: boolean) => void;
   toggleShortcutsModal: () => void;
+  setXmlImportModalOpen: (v: boolean) => void;
+  toggleXmlImportModal: () => void;
+  openXmlImportWithFiles: (files: Array<{ filename: string; content: string; size: number }>) => void;
+  clearPendingXmlFiles: () => void;
   restoreAllPanels: () => void;
   requestJumpToLine: (line: number) => void;
   setHighlightedElement: (xmlId: string | null, sourceBlockId?: string | null) => void;
@@ -116,6 +127,18 @@ interface StudioState {
     techName: string;
     dmCodeOverride?: Partial<DataModuleCode>;
   }) => DataModuleRecord | null;
+
+  importXmlDataModules: (params: {
+    candidates: XmlImportCandidate[];
+    duplicateStrategy: XmlDuplicateStrategy;
+    openInEditor: boolean;
+    actorEmail?: string;
+  }) => {
+    importedCount: number;
+    replacedCount: number;
+    skippedCount: number;
+    openedModuleId: string | null;
+  };
 
   updateXmlFromMonaco: (xml: string, actorEmail?: string) => void;
   updateModelFromVisual: (model: NormalizedDocumentModel, actorEmail?: string) => void;
@@ -183,6 +206,8 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   leftPanelMinimized: false,
   rightPanelMinimized: false,
   shortcutsModalOpen: false,
+  xmlImportModalOpen: false,
+  pendingXmlFiles: [],
   cloudSynced: false,
 
   setActiveNav: (nav) => {
@@ -243,6 +268,22 @@ export const useStudioStore = create<StudioState>((set, get) => ({
   toggleRightPanelMinimized: () => set((s) => ({ rightPanelMinimized: !s.rightPanelMinimized })),
   setShortcutsModalOpen: (v) => set({ shortcutsModalOpen: v }),
   toggleShortcutsModal: () => set((s) => ({ shortcutsModalOpen: !s.shortcutsModalOpen })),
+  setXmlImportModalOpen: (v) =>
+    set((s) => ({
+      xmlImportModalOpen: v,
+      pendingXmlFiles: v ? s.pendingXmlFiles : [],
+    })),
+  toggleXmlImportModal: () =>
+    set((s) => ({
+      xmlImportModalOpen: !s.xmlImportModalOpen,
+      pendingXmlFiles: !s.xmlImportModalOpen ? s.pendingXmlFiles : [],
+    })),
+  openXmlImportWithFiles: (files) =>
+    set({
+      xmlImportModalOpen: true,
+      pendingXmlFiles: files,
+    }),
+  clearPendingXmlFiles: () => set({ pendingXmlFiles: [] }),
   restoreAllPanels: () =>
     set({
       sidebarMinimized: false,
@@ -440,6 +481,76 @@ export const useStudioStore = create<StudioState>((set, get) => ({
     }));
 
     return newDm;
+  },
+
+  importXmlDataModules: ({ candidates, duplicateStrategy, openInEditor, actorEmail = 'author@studio.local' }) => {
+    const s = get();
+    const projectId = s.activeProjectId;
+    const now = new Date().toISOString();
+
+    let nextModules = [...s.dataModules];
+    const newAuditEntries: AuditEntry[] = [];
+    let importedCount = 0;
+    let replacedCount = 0;
+    let skippedCount = 0;
+    let firstOpened: DataModuleRecord | null = null;
+    let firstCandidateParseError: XmlParseErrorState | null = null;
+
+    for (const cand of candidates) {
+      const built = buildDataModuleFromXmlImport({
+        candidate: cand,
+        projectId,
+        actorEmail,
+        existingModules: nextModules,
+        duplicateStrategy,
+        nowIso: now,
+      });
+
+      if (built.action === 'skip' || !built.record) {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (built.action === 'replace') {
+        nextModules = nextModules.map((m) => (m.id === built.record!.id ? built.record! : m));
+        replacedCount += 1;
+      } else {
+        nextModules = [built.record, ...nextModules];
+        importedCount += 1;
+      }
+
+      if (!firstOpened) {
+        firstOpened = built.record;
+        firstCandidateParseError = cand.status === 'malformed_draft' ? cand.parseError : null;
+      }
+
+      newAuditEntries.push({
+        id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: now,
+        actorEmail,
+        action: built.action === 'replace' ? 'XML_FILE_REPLACED' : 'XML_FILE_IMPORTED',
+        target: built.record.dmCode,
+        details: `${built.action === 'replace' ? 'Replaced' : 'Imported'} ${cand.filename} (${built.record.dmType}, ${built.record.validationStatus}).`,
+      });
+    }
+
+    set((st) => ({
+      dataModules: nextModules,
+      activeModuleId: firstOpened ? firstOpened.id : st.activeModuleId,
+      activeNav: openInEditor && firstOpened ? 'xml-editor' : st.activeNav,
+      workspaceMode: openInEditor && firstOpened ? 'xml-visual' : st.workspaceMode,
+      xmlParseError: firstOpened ? firstCandidateParseError : st.xmlParseError,
+      xmlImportModalOpen: false,
+      pendingXmlFiles: [],
+      auditLogs: [...newAuditEntries, ...st.auditLogs],
+    }));
+
+    return {
+      importedCount,
+      replacedCount,
+      skippedCount,
+      openedModuleId: firstOpened ? firstOpened.id : null,
+    };
   },
 
   updateXmlFromMonaco: (xml, actorEmail = 'author@studio.local') => {

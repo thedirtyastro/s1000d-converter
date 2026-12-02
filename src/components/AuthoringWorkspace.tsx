@@ -7,6 +7,7 @@ import {
   Code2,
   Eye,
   FileText,
+  FolderOpen,
   Maximize2,
   Minimize2,
   Minus,
@@ -49,6 +50,8 @@ export function AuthoringWorkspace() {
   const rightPanelMinimized = useStudioStore((s) => s.rightPanelMinimized);
   const toggleRightPanelMinimized = useStudioStore((s) => s.toggleRightPanelMinimized);
   const restoreAllPanels = useStudioStore((s) => s.restoreAllPanels);
+  const setXmlImportModalOpen = useStudioStore((s) => s.setXmlImportModalOpen);
+  const openXmlImportWithFiles = useStudioStore((s) => s.openXmlImportWithFiles);
   const resources = useStudioStore((s) => s.resources);
 
   const [splitPercent, setSplitPercent] = useState(50);
@@ -229,9 +232,26 @@ export function AuthoringWorkspace() {
   const leftKind = workspaceMode === 'visual-pdf' ? 'visual' : 'xml';
   const rightKind = workspaceMode === 'xml-visual' ? 'visual' : 'pdf';
 
+  const handleXmlDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    const files = Array.from(e.dataTransfer.files || []).filter((f) => {
+      const lower = f.name.toLowerCase();
+      return lower.endsWith('.xml') || lower.endsWith('.sgm') || lower.endsWith('.dmodule');
+    });
+    if (files.length === 0) return;
+    e.preventDefault();
+    const loaded = await Promise.all(
+      files.map(async (f) => ({ filename: f.name, content: await f.text(), size: f.size }))
+    );
+    openXmlImportWithFiles(loaded);
+  };
+
   const renderXmlPanel = (fullscreen: boolean) => (
     <div
       data-panel="xml-editor"
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault();
+      }}
+      onDrop={(e) => void handleXmlDrop(e)}
       className={
         fullscreen
           ? 'fixed inset-0 z-50 flex flex-col bg-white dark:bg-slate-950'
@@ -249,6 +269,14 @@ export function AuthoringWorkspace() {
           )}
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setXmlImportModalOpen(true)}
+            title="Open or import S1000D XML files (Ctrl+O)"
+            className="h-6 px-2 inline-flex items-center gap-1 rounded border border-slate-200 dark:border-slate-700 text-[11px] hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <FolderOpen className="w-3 h-3" /> Open XML
+          </button>
           <button
             type="button"
             onClick={handleFindInXml}
